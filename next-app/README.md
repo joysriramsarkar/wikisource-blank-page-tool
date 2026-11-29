@@ -1,11 +1,8 @@
-# ফাঁকা পাতা — Next.js সংস্করণ
+# ফাঁকা পাতা — Next.js অ্যাপ
 
 উইকিসংকলনের বইয়ের ফাঁকা/খালি পাতা খুঁজে দেখার, স্ক্যান যাচাই করার এবং
 **“লেখাবিহীন”** (pagequality level 0) হিসেবে প্রুফ করার Next.js + TypeScript
-সংস্করণ।
-
-Flask সংস্করণটি রিপোর রুটে আছে; এটি তার নতুন, per-user session ভিত্তিক
-সংস্করণ।
+অ্যাপ। রিপোর একমাত্র অ্যাপ্লিকেশন এটি।
 
 ---
 
@@ -118,7 +115,8 @@ npm start
 4. OAuth কনজিউমারে থাকা callback URL-এর সাথে উপরের URL হুবহু মিলিয়ে দিন।
 5. Deploy।
 
-- আগের Flask অ্যাপের Vercel প্রজেক্ট আলাদা; এটি নতুন প্রজেক্ট।
+- পুরোনো Flask অ্যাপ সরিয়ে দেওয়া হয়েছে; Vercel-এ প্রজেক্টের **Root Directory**
+  `next-app` রাখুন।
 - বিশ্লেষণ route-এ `maxDuration = 60` দেওয়া; Vercel প্ল্যানের ফাংশন সময়সীমা
   অনুযায়ী খুব বড় বইয়ে analyze সময় নিতে পারে। বড় বইয়ের জন্য persistent
   host (Render/Railway) বেশি নিরাপদ।
@@ -181,5 +179,5 @@ npm start
 | `lib/session.ts` | এনক্রিপ্টেড per-user session ও OAuth state কুকি |
 | `app/api/oauth/*/route.ts` | OAuth start/callback |
 | `app/api/*/route.ts` | status, logout, search, analyze, page, save |
-| `app/globals.css` | UI স্টাইল (Flask সংস্করণ থেকে) |
+| `app/globals.css` | UI স্টাইল |
 | `.env.example` | প্রয়োজনীয় env-এর নমুনা |
