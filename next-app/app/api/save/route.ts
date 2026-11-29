@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { jsonError, readJson } from "@/lib/api";
 import {
-  LoginError,
   WikiClient,
   WikiError,
   buildBlankContent,
@@ -12,15 +11,52 @@ import {
   setQualityZero,
   toAsciiDigits,
 } from "@/lib/mediawiki";
-import { getSession } from "@/lib/session";
+import { refreshTokens, tokenExpiry } from "@/lib/oauth";
+import { getSession, setSession } from "@/lib/session";
+import type { OAuthSession } from "@/lib/types";
 
 export const maxDuration = 60;
 
-const DEFAULT_SUMMARY = "বট: নির্ঘণ্ট অনুযায়ী লেখাবিহীন পাতা চিহ্নিত করা হলো";
+const DEFAULT_SUMMARY = "নির্ঘণ্ট অনুযায়ী লেখাবিহীন পাতা চিহ্নিত করা হলো";
 
 function cleanSummary(value: unknown): string {
   const summary = String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
   return summary || DEFAULT_SUMMARY;
+}
+
+async function persistTokens(session: OAuthSession, accessToken: string, refreshToken: string | null, expiresAt: number): Promise<OAuthSession> {
+  await setSession({
+    origin: session.origin,
+    username: session.username,
+    accessToken,
+    refreshToken,
+    expiresAt,
+  });
+  return { ...session, accessToken, refreshToken, expiresAt };
+}
+
+async function refreshIfNeeded(session: OAuthSession): Promise<OAuthSession> {
+  if (session.expiresAt > Date.now() + 60_000 || !session.refreshToken) return session;
+  try {
+    const tokens = await refreshTokens(session.refreshToken);
+    return await persistTokens(
+      session,
+      tokens.access_token,
+      tokens.refresh_token ?? session.refreshToken,
+      tokenExpiry(tokens),
+    );
+  } catch (error) {
+    console.error("OAuth token refresh failed", error);
+    return session;
+  }
+}
+
+function isAuthError(error: unknown): boolean {
+  if (!(error instanceof WikiError)) return false;
+  if (error.code === "assertuserfailed" || error.code === "notloggedin") return true;
+  if (error.code === "mwoauth-invalid-authorization") return true;
+  const status = (error.details as { status?: number } | undefined)?.status;
+  return error.code === "http" && status === 401;
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -39,13 +75,17 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const session = await getSession();
+  let session = await getSession();
   if (!session) {
     return NextResponse.json(
-      { error: "সেভ করার আগে বট পাসওয়ার্ড দিয়ে লগইন করুন।", code: "login-required" },
+      {
+        error: "সেভ করার আগে উইকিমিডিয়া অ্যাকাউন্ট দিয়ে লগইন করুন।",
+        code: "login-required",
+      },
       { status: 401 },
     );
   }
+  session = await refreshIfNeeded(session);
 
   let normalizedOrigin: string;
   try {
@@ -53,23 +93,12 @@ export async function POST(request: Request): Promise<NextResponse> {
   } catch (error) {
     return jsonError(error);
   }
-  if (session.origin !== normalizedOrigin) {
-    return NextResponse.json(
-      {
-        error: `আপনি ${session.origin}-এ লগইন করা আছেন, কিন্তু বইটি ${normalizedOrigin}-এ।`,
-        code: "wrong-wiki",
-      },
-      { status: 401 },
-    );
-  }
 
   try {
-    const client = new WikiClient(normalizedOrigin, {
-      cookies: session.cookies,
-      username: session.username,
-      rights: session.rights,
-    });
-    const site = await client.init();
+    // Reads are public; use a token only for the edit itself so an expired
+    // token does not break dry-runs or page checks.
+    const reader = new WikiClient(normalizedOrigin);
+    const site = await reader.init();
     const base = indexTitle.split(":").slice(1).join(":");
     if (!base) {
       return NextResponse.json(
@@ -97,7 +126,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    const current = await client.getPage(pageTitle);
+    const current = await reader.getPage(pageTitle);
     if (current.redirect) {
       return NextResponse.json({
         status: "skipped",
@@ -147,10 +176,33 @@ export async function POST(request: Request): Promise<NextResponse> {
       });
     }
 
-    const result = await client.edit(pageTitle, content, summary, {
-      create: action === "create",
-      baserevid,
-    });
+    let result;
+    try {
+      result = await new WikiClient(normalizedOrigin, {
+        accessToken: session.accessToken,
+      }).edit(pageTitle, content, summary, {
+        create: action === "create",
+        baserevid,
+      });
+    } catch (error) {
+      if (!isAuthError(error) || !session.refreshToken) throw error;
+      // The access token may have been revoked or expired early. Refresh once
+      // and retry the edit with the new token.
+      const tokens = await refreshTokens(session.refreshToken);
+      session = await persistTokens(
+        session,
+        tokens.access_token,
+        tokens.refresh_token ?? session.refreshToken,
+        tokenExpiry(tokens),
+      );
+      result = await new WikiClient(normalizedOrigin, {
+        accessToken: session.accessToken,
+      }).edit(pageTitle, content, summary, {
+        create: action === "create",
+        baserevid,
+      });
+    }
+
     return NextResponse.json({
       status: "saved",
       action,
@@ -162,12 +214,24 @@ export async function POST(request: Request): Promise<NextResponse> {
           : "লেখাবিহীন হিসেবে চিহ্নিত হয়েছে।",
     });
   } catch (error) {
-    if (error instanceof LoginError) return jsonError(error);
     if (error instanceof WikiError) {
-      if (error.code === "assertuserfailed" || error.code === "notloggedin") {
+      if (isAuthError(error)) {
         return NextResponse.json(
-          { error: "লগইন শেষ হয়ে গেছে; আবার লগইন করুন।", code: error.code },
+          {
+            error: "উইকিমিডিয়া লগইন শেষ হয়ে গেছে; আবার লগইন করুন।",
+            code: "login-expired",
+          },
           { status: 401 },
+        );
+      }
+      if (error.code === "mwoauth-notauthorized" || error.code === "permissiondenied") {
+        return NextResponse.json(
+          {
+            error:
+              "OAuth অনুমতি যথেষ্ট নয়। অ্যাপটিতে editpage ও createeditmovepage অনুমতি দিয়ে আবার লগইন করুন।",
+            code: error.code,
+          },
+          { status: 403 },
         );
       }
     }

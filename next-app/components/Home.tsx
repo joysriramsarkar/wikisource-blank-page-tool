@@ -12,7 +12,7 @@ import type {
 const DEFAULT_WIKI = "https://bn.wikisource.org";
 const RECENT_KEY = "ws-blank-recent-v2";
 const SUMMARY_KEY = "ws-blank-summary-v2";
-const DEFAULT_SUMMARY = "বট: নির্ঘণ্ট অনুযায়ী লেখাবিহীন পাতা চিহ্নিত করা হলো";
+const DEFAULT_SUMMARY = "নির্ঘণ্ট অনুযায়ী লেখাবিহীন পাতা চিহ্নিত করা হলো";
 const PAGE_SIZE = 48;
 const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
 
@@ -166,11 +166,8 @@ export default function Home() {
   const [browsePage, setBrowsePage] = useState(0);
   const [browseBusy, setBrowseBusy] = useState<number | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [loginForm, setLoginForm] = useState({ wiki: DEFAULT_WIKI, username: "", password: "" });
-  const [loginBusy, setLoginBusy] = useState(false);
-  const [loginError, setLoginError] = useState("");
   const [saveOpen, setSaveOpen] = useState(false);
-  const [saveMode, setSaveMode] = useState<"manual" | "bot">("manual");
+  const [saveMode, setSaveMode] = useState<"manual" | "account">("manual");
   const [saveSummary, setSaveSummary] = useState(DEFAULT_SUMMARY);
   const [saveRunning, setSaveRunning] = useState(false);
   const [saveFinished, setSaveFinished] = useState(false);
@@ -180,6 +177,10 @@ export default function Home() {
   >([]);
   const [manualDone, setManualDone] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState<{ message: string; tone: string } | null>(null);
+  const [oauthNotice, setOauthNotice] = useState<{
+    message: string;
+    tone: "success" | "error";
+  } | null>(null);
   const [search, setSearch] = useState({
     open: false,
     loading: false,
@@ -281,9 +282,15 @@ export default function Home() {
       try {
         const payload = await apiGetStatus();
         setStatus(payload);
-        setLoginForm((form) => ({ ...form, wiki: payload.config.wiki || DEFAULT_WIKI }));
       } catch {
-        setStatus({ loggedIn: false, user: null, wiki: null, config: { wiki: DEFAULT_WIKI } });
+        setStatus({
+          loggedIn: false,
+          user: null,
+          wiki: null,
+          oauthConfigured: false,
+          expiresAt: null,
+          config: { wiki: DEFAULT_WIKI },
+        });
       }
     })();
   }, []);
@@ -382,6 +389,41 @@ export default function Home() {
       // ignore
     }
   }, [status, analyze]);
+
+  useEffect(() => {
+    if (!status) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const result = params.get("oauth");
+      if (!result) return;
+      const messages: Record<string, { text: string; tone: "success" | "error" }> = {
+        success: { text: "উইকিমিডিয়া লগইন সফল হয়েছে।", tone: "success" },
+        denied: { text: "অনুমতি দেওয়া হয়নি; আবার চেষ্টা করুন।", tone: "error" },
+        state: {
+          text: "লগইন অনুরোধের সময়সীমা শেষ বা স্টেট মেলেনি; আবার চেষ্টা করুন।",
+          tone: "error",
+        },
+        blocked: { text: "এই অ্যাকাউন্টটি ব্লকড, তাই সম্পাদনা করা যাবে না।", tone: "error" },
+        unconfigured: {
+          text: "সার্ভারে OAuth কনফিগার করা হয়নি (OAUTH_CLIENT_ID / OAUTH_CLIENT_SECRET)।",
+          tone: "error",
+        },
+        error: { text: "উইকিমিডিয়া OAuth লগইন ব্যর্থ হয়েছে; আবার চেষ্টা করুন।", tone: "error" },
+      };
+      const entry = messages[result];
+      if (entry) setOauthNotice({ message: entry.text, tone: entry.tone });
+      if (result === "success") setSaveMode("account");
+      params.delete("oauth");
+      const query = params.toString();
+      window.history.replaceState(
+        {},
+        "",
+        `${window.location.pathname}${query ? `?${query}` : ""}`,
+      );
+    } catch {
+      // ignore
+    }
+  }, [status]);
 
   const runSearch = useCallback(
     async (value: string) => {
@@ -624,27 +666,6 @@ export default function Home() {
     }
   }
 
-  async function onLoginSubmit(event: React.FormEvent): Promise<void> {
-    event.preventDefault();
-    setLoginBusy(true);
-    setLoginError("");
-    try {
-      await apiPost<{ ok: boolean }>("/api/login", loginForm);
-      const payload = await apiGetStatus();
-      setStatus(payload);
-      setLoginOpen(false);
-      setLoginError("");
-      setLoginForm((form) => ({ ...form, password: "" }));
-      setSaveMode("bot");
-      showToast("লগইন সফল হয়েছে।", "success");
-    } catch (problem) {
-      setLoginError((problem as Error).message);
-      showToast((problem as Error).message, "error");
-    } finally {
-      setLoginBusy(false);
-    }
-  }
-
   async function onLogout(): Promise<void> {
     try {
       await apiPost<{ ok: boolean }>("/api/logout", {});
@@ -658,12 +679,6 @@ export default function Home() {
   }
 
   function openLogin(): void {
-    setLoginForm((form) => ({
-      ...form,
-      wiki: analysis?.wiki.origin || status?.config.wiki || DEFAULT_WIKI,
-      password: "",
-    }));
-    setLoginError("");
     setLoginOpen(true);
   }
 
@@ -672,7 +687,7 @@ export default function Home() {
       showToast("আগে অন্তত একটি পাতা নির্বাচন করুন।", "error");
       return;
     }
-    setSaveMode(loggedIn ? "bot" : "manual");
+    setSaveMode(loggedIn ? "account" : "manual");
     setSaveFinished(false);
     setSaveResults([]);
     setSaveProgress({ done: 0, total: 0, sub: "" });
@@ -684,7 +699,7 @@ export default function Home() {
     }
   }
 
-  async function startBotSave(): Promise<void> {
+  async function startAccountSave(): Promise<void> {
     if (!analysis) return;
     if (!loggedIn) {
       setLoginOpen(true);
@@ -911,6 +926,26 @@ export default function Home() {
       </header>
 
       <main className="shell">
+        {oauthNotice ? (
+          <div
+            className={`notice oauth-notice ${
+              oauthNotice.tone === "success" ? "is-success" : "is-error"
+            }`}
+            role="status"
+          >
+            <span>{oauthNotice.message}</span>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="বন্ধ করুন"
+              onClick={() => setOauthNotice(null)}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+        ) : null}
         <section className="hero panel">
           <div className="hero-decor" aria-hidden="true" />
           <div className="hero-copy">
@@ -1389,7 +1424,7 @@ export default function Home() {
 
       <footer className="footer">
         <p>
-          বট পাসওয়ার্ড শুধু লগইনের সময় ব্যবহৃত হয়; সার্ভারে সংরক্ষণ করা হয় না।
+          উইকিমিডিয়া OAuth দিয়ে লগইন — পাসওয়ার্ড এই টুলে দেওয়া লাগে না।
           প্রত্যেক ব্যবহারকারীর সেশন আলাদা এবং এনক্রিপ্টেড কুকিতে সুরক্ষিত।
         </p>
         <p className="footer-sub">উইকিসংকলনের জন্য একটি ছোট প্রুফরিডিং সহায়ক · v2.0 (Next.js)</p>
@@ -1406,8 +1441,8 @@ export default function Home() {
               </strong>
               <span>
                 {loggedIn
-                  ? "বট সেশন দিয়ে একসাথে লেখাবিহীন হিসেবে চিহ্নিত করা যাবে"
-                  : "বট পাসওয়ার্ড ছাড়া এক-পাতা-করে উইকিসংকলনে সম্পাদনা করুন"}
+                  ? "উইকিমিডিয়া অ্যাকাউন্ট দিয়ে একসাথে লেখাবিহীন হিসেবে চিহ্নিত করা যাবে"
+                  : "লগইন ছাড়া এক-পাতা-করে উইকিসংকলনে সম্পাদনা করুন"}
               </span>
             </div>
             {loggedIn ? (
@@ -1729,76 +1764,65 @@ export default function Home() {
                 </svg>
               </button>
             </header>
-            <div className={`settings-status${loggedIn ? " is-online" : ""}${loginError ? " is-error" : ""}`}>
+            <div className={`settings-status${loggedIn ? " is-online" : ""}`}>
               {loggedIn ? (
                 <>সংযুক্ত: <strong>{status?.user}</strong> · {status?.wiki}</>
-              ) : loginError ? (
-                loginError
               ) : (
-                "লগইন নেই — পড়া ও যাচাই লগইন ছাড়াও চলবে; একসাথে সেভ করতে বট পাসওয়ার্ড দিয়ে লগইন করুন।"
+                "লগইন নেই — পড়া ও যাচাই লগইন ছাড়াও চলবে; একসাথে সেভ করতে উইকিমিডিয়া অ্যাকাউন্ট দিয়ে লগইন করুন।"
               )}
             </div>
-            <form className="settings-form" onSubmit={(event) => void onLoginSubmit(event)}>
-              <label className="field">
-                <span>উইকি</span>
-                <input
-                  type="text"
-                  value={loginForm.wiki}
-                  onChange={(event) => setLoginForm((form) => ({ ...form, wiki: event.target.value }))}
-                  placeholder="https://bn.wikisource.org"
-                  spellCheck={false}
-                />
-              </label>
-              <label className="field">
-                <span>ব্যবহারকারীর নাম</span>
-                <input
-                  type="text"
-                  value={loginForm.username}
-                  onChange={(event) => setLoginForm((form) => ({ ...form, username: event.target.value }))}
-                  placeholder="ব্যবহারকারী@বট"
-                  autoComplete="username"
-                  spellCheck={false}
-                />
-              </label>
-              <label className="field">
-                <span>বট পাসওয়ার্ড</span>
-                <input
-                  type="password"
-                  value={loginForm.password}
-                  onChange={(event) => setLoginForm((form) => ({ ...form, password: event.target.value }))}
-                  autoComplete="current-password"
-                />
-              </label>
-              <p className="help">
-                বট পাসওয়ার্ডের লগইন নাম সাধারণত <code>ব্যবহারকারী@বটনাম</code> হয়। সাধারণ
-                অ্যাকাউন্ট পাসওয়ার্ড নয় — <strong>Special:BotPasswords</strong> থেকে তৈরি
-                আলাদা পাসওয়ার্ড ব্যবহার করুন। পাসওয়ার্ড সার্ভারে সংরক্ষণ করা হয় না।
-                বাল্ক সম্পাদনার জন্য অনুমোদিত বট অ্যাকাউন্ট ব্যবহার করুন; সাধারণ
-                অ্যাকাউন্টে স্বয়ংক্রিয়/বাল্ক সম্পাদনা করলে উইকির বট নীতিতে ব্লক হতে পারে।
-              </p>
-              <div className="form-actions">
-                <a
-                  className="link"
-                  href={`${loginForm.wiki || DEFAULT_WIKI}/wiki/Special:BotPasswords`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  বট পাসওয়ার্ড তৈরি করুন ↗
-                </a>
-                <button type="submit" className="button primary" disabled={loginBusy}>
-                  {loginBusy ? "লগইন হচ্ছে…" : "লগইন করুন"}
-                </button>
+            {loggedIn ? (
+              <div className="settings-form">
+                <p className="help">
+                  সম্পাদনা আপনার নিজের উইকিমিডিয়া অ্যাকাউন্টের নামে হবে। OAuth টোকেন
+                  এনক্রিপ্টেড কুকিতে রাখা হয়; পাসওয়ার্ড এই টুলে দেওয়া লাগে না এবং কোথাও
+                  সংরক্ষণ করা হয় না।
+                </p>
+                <div className="form-actions">
+                  <a
+                    className="link"
+                    href="https://meta.wikimedia.org/wiki/Special:OAuthManageMyGrants"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    অনুমতি দেখুন / বাতিল করুন ↗
+                  </a>
+                  <button type="button" className="button ghost danger" onClick={() => void onLogout()}>
+                    লগআউট
+                  </button>
+                </div>
               </div>
-            </form>
+            ) : status?.oauthConfigured ? (
+              <div className="settings-form">
+                <p className="help">
+                  “লগইন করুন” চাপলে উইকিমিডিয়ার নিজের OAuth পেজে যাবেন। সেখানে অনুমতি
+                  দিলে ফিরে আসবেন — আপনার পাসওয়ার্ড এই টুল কখনো দেখে না।
+                </p>
+                <div className="form-actions">
+                  <a
+                    className="button primary"
+                    href={`/api/oauth/start?wiki=${encodeURIComponent(
+                      analysis?.wiki.origin || status?.config.wiki || DEFAULT_WIKI,
+                    )}`}
+                  >
+                    উইকিমিডিয়া দিয়ে লগইন করুন
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <div className="settings-form">
+                <div className="notice is-info">
+                  এই সার্ভারে OAuth কনফিগার করা হয়নি। ডিপ্লয়মেন্টের এনভায়রনমেন্টে{" "}
+                  <code>OAUTH_CLIENT_ID</code> ও <code>OAUTH_CLIENT_SECRET</code> যোগ করুন।
+                </div>
+                <p className="help">
+                  উইকিমিডিয়ায় একটি OAuth কনজিউমার নিবন্ধন করে কী-গুলো নিন; ধাপগুলো{" "}
+                  <code>next-app/README.md</code>-এ আছে।
+                </p>
+              </div>
+            )}
             <div className="settings-footer">
-              {loggedIn ? (
-                <button type="button" className="button ghost danger" onClick={() => void onLogout()}>
-                  লগআউট
-                </button>
-              ) : (
-                <span />
-              )}
-              <span className="muted">প্রত্যেক ব্যবহারকারীর সেশন আলাদা · ৮ ঘণ্টা</span>
+              <span className="muted">প্রত্যেক ব্যবহারকারীর সেশন আলাদা · OAuth 2.0</span>
             </div>
           </div>
         </div>
@@ -1845,21 +1869,21 @@ export default function Home() {
               </button>
               <button
                 type="button"
-                className={`mode-tab ${saveMode === "bot" ? "is-active" : ""}`}
+                className={`mode-tab ${saveMode === "account" ? "is-active" : ""}`}
                 onClick={() => {
-                  setSaveMode("bot");
+                  setSaveMode("account");
                   if (!loggedIn) setLoginOpen(true);
                 }}
                 disabled={saveRunning}
               >
-                বট দিয়ে সেভ
+                অ্যাকাউন্ট দিয়ে সেভ
               </button>
             </div>
 
             {saveMode === "manual" ? (
               <div className="save-manual">
                 <div className="notice is-info">
-                  বট পাসওয়ার্ড ছাড়া একসাথে সেভ হবে না। নিচের প্রতিটি পাতা উইকিসংকলনে খুলে
+                  লগইন ছাড়া একসাথে সেভ হবে না। নিচের প্রতিটি পাতা উইকিসংকলনে খুলে
                   <strong> “লেখাবিহীন”</strong> নির্বাচন করে সেভ করুন। ডান দিকের “কপি” চাপলে
                   প্রয়োজনীয় উইকিটেক্সট ক্লিপবোর্ডে যাবে।
                 </div>
@@ -1899,7 +1923,7 @@ export default function Home() {
                     type="button"
                     className="button primary"
                     onClick={() => {
-                      setSaveMode("bot");
+                      setSaveMode("account");
                       setLoginOpen(true);
                     }}
                   >
@@ -1910,7 +1934,7 @@ export default function Home() {
             ) : !loggedIn ? (
               <div className="save-manual">
                 <div className="notice">
-                  একসাথে সেভ করতে বট পাসওয়ার্ড দিয়ে লগইন করুন। প্রত্যেক ব্যবহারকারীর সেশন
+                  একসাথে সেভ করতে উইকিমিডিয়া অ্যাকাউন্ট দিয়ে লগইন করুন। প্রত্যেক ব্যবহারকারীর সেশন
                   আলাদা; আপনার পাসওয়ার্ড সংরক্ষণ করা হবে না।
                 </div>
                 <div className="save-actions">
@@ -1966,7 +1990,7 @@ export default function Home() {
                     <button type="button" className="button ghost" onClick={() => setSaveOpen(false)}>
                       বাতিল
                     </button>
-                    <button type="button" className="button primary" onClick={() => void startBotSave()}>
+                    <button type="button" className="button primary" onClick={() => void startAccountSave()}>
                       {dryRun ? "পরীক্ষা চালান" : "সেভ করুন"}
                     </button>
                   </div>

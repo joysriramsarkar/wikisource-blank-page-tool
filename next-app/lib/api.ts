@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { LoginError, WikiError } from "./mediawiki";
+import { WikiError } from "./mediawiki";
 
 export async function readJson(request: Request): Promise<Record<string, unknown>> {
   try {
@@ -11,12 +11,6 @@ export async function readJson(request: Request): Promise<Record<string, unknown
 }
 
 export function jsonError(error: unknown, status = 400): NextResponse {
-  if (error instanceof LoginError) {
-    return NextResponse.json(
-      { error: error.message, code: error.code, details: error.details },
-      { status: 401 },
-    );
-  }
   if (error instanceof WikiError) {
     const code = error.code === "ratelimited" ? 429 : status;
     return NextResponse.json(

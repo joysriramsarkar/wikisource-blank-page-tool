@@ -55,14 +55,7 @@ export class WikiError extends Error {
   }
 }
 
-export class LoginError extends WikiError {
-  constructor(message: string, options: { code?: string; details?: unknown } = {}) {
-    super(message, { code: options.code ?? "login-failed", details: options.details });
-    this.name = "LoginError";
-  }
-}
-
-class TokenError extends WikiError {
+export class TokenError extends WikiError {
   constructor() {
     super("CSRF token expired", { code: "badtoken" });
     this.name = "TokenError";
@@ -335,19 +328,14 @@ function absorbCookies(jar: Record<string, string>, response: Response): void {
 export class WikiClient {
   origin: string;
   cookies: Record<string, string>;
-  username: string;
-  rights: string[];
+  accessToken: string;
   site: SiteInfo | null = null;
   private csrfToken: string | null = null;
 
-  constructor(
-    origin: string,
-    options: { cookies?: Record<string, string>; username?: string; rights?: string[] } = {},
-  ) {
+  constructor(origin: string, options: { accessToken?: string } = {}) {
     this.origin = normalizeWiki(origin);
-    this.cookies = { ...(options.cookies ?? {}) };
-    this.username = options.username ?? "";
-    this.rights = options.rights ?? [];
+    this.cookies = {};
+    this.accessToken = options.accessToken ?? "";
   }
 
   async init(): Promise<SiteInfo> {
@@ -377,6 +365,7 @@ export class WikiClient {
         if (!response.ok) {
           lastError = new WikiError(`উইকি API (HTTP ${response.status})।`, {
             code: "http",
+            details: { status: response.status },
           });
           continue;
         }
@@ -422,6 +411,7 @@ export class WikiClient {
       "User-Agent": USER_AGENT,
       Accept: "application/json",
     };
+    if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
     const cookie = cookieHeader(this.cookies);
     if (cookie) headers.Cookie = cookie;
     return headers;
@@ -504,7 +494,10 @@ export class WikiClient {
         throw new WikiError(`উইকি API (HTTP ${response.status})।`, { code: "http" });
       }
       if (!response.ok) {
-        throw new WikiError(`উইকি API (HTTP ${response.status})।`, { code: "http" });
+        throw new WikiError(`উইকি API (HTTP ${response.status})।`, {
+          code: "http",
+          details: { status: response.status },
+        });
       }
       let data: any;
       try {
@@ -1137,80 +1130,7 @@ export class WikiClient {
     return `${this.origin}${articlePath.replace(/\/$/, "")}/${quoted}`;
   }
 
-  // -- login / editing ------------------------------------------------------
-
-  async login(username: string, password: string): Promise<{ username: string; rights: string[] }> {
-    if (!username || !password) {
-      throw new LoginError("ব্যবহারকারীর নাম ও বট পাসওয়ার্ড দুটোই দিন।");
-    }
-    this.cookies = {};
-    this.csrfToken = null;
-    await this.init();
-
-    const tokenData = await this.request({
-      action: "query",
-      meta: "tokens",
-      type: "login",
-    });
-    const loginToken = tokenData.query?.tokens?.logintoken;
-    if (!loginToken) {
-      throw new LoginError("লগইন টোকেন পাওয়া যায়নি।");
-    }
-    const data = await this.request(
-      {
-        action: "login",
-        lgname: username,
-        lgpassword: password,
-        lgtoken: loginToken,
-      },
-      { method: "POST" },
-    );
-    const result = data.login ?? {};
-    if (result.result !== "Success") {
-      const reason = String(result.reason ?? "");
-      const reasonLower = reason.toLowerCase();
-      const messages: Record<string, string> = {
-        WrongPass: "ব্যবহারকারীর নাম বা বট পাসওয়ার্ড ভুল।",
-        NotExists: "এই নামে কোনো ব্যবহারকারী নেই।",
-        Throttled: "অনেকবার লগইন চেষ্টা হয়েছে; কিছুক্ষণ পরে চেষ্টা করুন।",
-        Blocked: "এই অ্যাকাউন্টটি ব্লকড।",
-        UserBlocked: "এই অ্যাকাউন্টটি ব্লকড।",
-        Aborted: "লগইন বাতিল হয়েছে।",
-        NeedToken: "লগইন টোকেন মেলেনি; আবার চেষ্টা করুন।",
-        WrongToken: "লগইন টোকেন মেলেনি; আবার চেষ্টা করুন।",
-      };
-      const message =
-        result.result === "FAILED" || reasonLower.includes("incorrect username or password")
-          ? "ব্যবহারকারীর নাম বা বট পাসওয়ার্ড ভুল।"
-          : messages[String(result.result)] ??
-            "লগইন ব্যর্থ হয়েছে। ব্যবহারকারীর নাম ও বট পাসওয়ার্ড পরীক্ষা করুন।";
-      throw new LoginError(message, {
-        code: String(result.result ?? "login-failed"),
-        details: result,
-      });
-    }
-
-    const userinfoData = await this.request({
-      action: "query",
-      meta: "userinfo",
-      uiprop: "groups|rights",
-    });
-    const userinfo = userinfoData.query?.userinfo ?? {};
-    this.username = String(userinfo.name ?? username);
-    this.rights = Array.isArray(userinfo.rights) ? userinfo.rights.map(String) : [];
-    return { username: this.username, rights: this.rights };
-  }
-
-  async logout(): Promise<void> {
-    try {
-      const token = await this.csrf();
-      await this.request({ action: "logout", token }, { method: "POST" });
-    } catch {
-      // Best effort.
-    }
-    this.cookies = {};
-    this.csrfToken = null;
-  }
+  // -- editing --------------------------------------------------------------
 
   async csrf(force = false): Promise<string> {
     if (this.csrfToken && !force) return this.csrfToken;
@@ -1247,7 +1167,6 @@ export class WikiClient {
         params.nocreate = 1;
         if (options.baserevid) params.baserevid = options.baserevid;
       }
-      if (this.rights.includes("bot")) params.bot = 1;
       try {
         const data = await this.request(params, { method: "POST", write: true });
         return data.edit ?? data;

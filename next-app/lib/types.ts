@@ -88,17 +88,20 @@ export interface StatusPayload {
   loggedIn: boolean;
   user: string | null;
   wiki: string | null;
+  oauthConfigured: boolean;
+  expiresAt: number | null;
   config: {
     wiki: string;
   };
 }
 
-export interface BotSession {
-  v: 1;
+export interface OAuthSession {
+  v: 2;
   origin: string;
   username: string;
-  rights: string[];
-  cookies: Record<string, string>;
+  accessToken: string;
+  refreshToken: string | null;
+  expiresAt: number;
   iat: number;
   exp: number;
 }
