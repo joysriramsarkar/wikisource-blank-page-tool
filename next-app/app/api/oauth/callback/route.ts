@@ -28,7 +28,7 @@ export async function GET(request: Request): Promise<NextResponse> {
 
   try {
     const tokens = await exchangeCode({ code, redirectUri: saved.redirectUri });
-    const profile = await fetchProfile(tokens.access_token);
+    const profile = await fetchProfile(tokens.access_token, saved.wiki);
     if (profile.blocked) return fail("blocked");
 
     await setSession({

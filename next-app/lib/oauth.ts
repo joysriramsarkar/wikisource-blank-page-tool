@@ -5,7 +5,6 @@ import { USER_AGENT } from "./mediawiki";
 export const OAUTH_BASE = "https://meta.wikimedia.org/w/rest.php/oauth2";
 export const OAUTH_AUTHORIZE_URL = `${OAUTH_BASE}/authorize`;
 export const OAUTH_TOKEN_URL = `${OAUTH_BASE}/access_token`;
-export const OAUTH_PROFILE_URL = `${OAUTH_BASE}/resource/profile`;
 
 const OAUTH_TIMEOUT = 20_000;
 
@@ -150,10 +149,14 @@ export async function refreshTokens(refreshToken: string): Promise<OAuthTokens> 
   );
 }
 
-export async function fetchProfile(accessToken: string): Promise<OAuthProfile> {
+export async function fetchProfile(accessToken: string, origin: string): Promise<OAuthProfile> {
+  // The token is only valid on the wiki/project the consumer is registered
+  // for. Ask that wiki for the profile instead of meta (which returns
+  // mwoauth-invalid-authorization-wrong-wiki for project-restricted apps).
+  const profileUrl = new URL("/w/rest.php/oauth2/resource/profile", origin).toString();
   let response: Response;
   try {
-    response = await fetch(OAUTH_PROFILE_URL, {
+    response = await fetch(profileUrl, {
       headers: {
         "User-Agent": USER_AGENT,
         Accept: "application/json",
