@@ -234,6 +234,15 @@ export async function POST(request: Request): Promise<NextResponse> {
           { status: 403 },
         );
       }
+      if (error.code === "blocked" || error.code === "autoblocked") {
+        return NextResponse.json(
+          {
+            error: "আপনি এই উইকিতে সম্পাদনা থেকে ব্লকড; উইকিতে ব্লকের কারণ দেখুন।",
+            code: error.code,
+          },
+          { status: 403 },
+        );
+      }
     }
     return jsonError(error);
   }

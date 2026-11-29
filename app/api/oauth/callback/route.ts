@@ -29,7 +29,14 @@ export async function GET(request: Request): Promise<NextResponse> {
   try {
     const tokens = await exchangeCode({ code, redirectUri: saved.redirectUri });
     const profile = await fetchProfile(tokens.access_token, saved.wiki);
-    if (profile.blocked) return fail("blocked");
+    // Do not hard-fail on profile.blocked: partial/global blocks can be
+    // reported here while the account can still edit this wiki, and the edit
+    // API enforces the real block anyway. Just log it for diagnosis.
+    if (profile.blocked) {
+      console.warn(
+        `OAuth profile reports blocked=true for ${profile.username}; allowing login and letting the API enforce blocks.`,
+      );
+    }
 
     await setSession({
       origin: saved.wiki,
