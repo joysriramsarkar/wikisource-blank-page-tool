@@ -282,12 +282,17 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
       if (error.code === "blocked" || error.code === "autoblocked") {
         const info = (error.details as { info?: string } | undefined)?.info;
+        const ipBlocked =
+          /open proxy|webhost|আইপি|IP address|অবরুদ্ধ পরিসীমা|global block/i.test(info ?? "");
         return NextResponse.json(
           {
-            error: info
-              ? `উইকি সম্পাদনাটি আটকেছে: ${info}`
-              : "আপনি এই উইকিতে সম্পাদনা থেকে ব্লকড; উইকিতে ব্লকের কারণ দেখুন।",
+            error: ipBlocked
+              ? "এই সার্ভারের IP উইকিমিডিয়ায় হার্ড-ব্লকড (open proxy/webhost), তাই হোস্টেড সার্ভার থেকে সম্পাদনা সম্ভব নয়। টুলটি নিজের কম্পিউটারে চালালে (localhost:3000) আপনার নিজের IP দিয়ে সম্পাদনা কাজ করবে।"
+              : info
+                ? `উইকি সম্পাদনাটি আটকেছে: ${info}`
+                : "আপনি এই উইকিতে সম্পাদনা থেকে ব্লকড; উইকিতে ব্লকের কারণ দেখুন।",
             code: error.code,
+            details: info ? { info } : undefined,
           },
           { status: 403 },
         );
