@@ -9,16 +9,44 @@ Vercel-এর IP উইকিমিডিয়ায় **হার্ড-ব�
 
 ---
 
-## ১. আগে যা লাগবে
+## ১. অ্যাকাউন্ট ও Toolforge মেম্বারশিপ
 
-1. **উইকিমিডিয়া ডেভেলপার অ্যাকাউন্ট** — <https://wikitech.wikimedia.org>
-   - অ্যাকাউন্টে 2FA চালু থাকতে হবে (Toolforge-এর নিয়ম)।
-2. **Toolforge tool account** — <https://toolsadmin.wikimedia.org/tools/>
-   - নতুন tool বানান, যেমন: `wikisource-blank-page`
-   - URL হবে: `https://wikisource-blank-page.toolforge.org`
-   - নামটি আগে থেকে কেউ নিয়ে থাকলে অন্য নাম দিন।
+Toolforge-এ ঢুকতে **দুটো আলাদা অ্যাকাউন্ট** লাগে:
 
-> রিপোটি পাবলিক GitHub রিপো হতে হবে — এটা ইতিমধ্যেই পাবলিক।
+1. **উইকিমিডিয়া অ্যাকাউন্ট** (আপনার আছে — উইকিতে লগইন যেটা দিয়ে করেন)
+2. **উইকিমিডিয়া ডেভেলপার অ্যাকাউন্ট** (LDAP + আলাদা shell username)
+
+### ধাপে ধাপে
+
+1. <https://toolsadmin.wikimedia.org/register/> খুলুন
+2. **“Login using Wikimedia account”** চাপুন → উইকিমিডিয়া লগইন করুন
+3. ফিরে এসে দিন:
+   - **LDAP username** (Gerrit/Toolsadmin-এ লগইনের নাম)
+   - **UNIX shell username** (SSH-এ লগইনের নাম — পরে বদলানো যায় না)
+   - পাসওয়ার্ড, ইমেইল
+   - Terms of Use + Code of Conduct-এ টিক
+4. সাবমিট করুন — এতে ডেভেলপার অ্যাকাউন্ট তৈরি হবে
+
+> এটা Wikitech-এর অ্যাকাউন্ট নয় — Toolsadmin-এ আলাদা করে বানাতে হয়। Category:Toolforge tools পেজটা শুধু টুলের তালিকা, তৈরি করার জায়গা নয়।
+
+### Toolforge মেম্বারশিপ
+
+5. <https://toolsadmin.wikimedia.org/tools/membership/apply> — মেম্বারশিপের আবেদন করুন
+6. অনুমোদন **এক সপ্তাহ পর্যন্ত** লাগতে পারে; জানানো হবে Wikitech নোটিফিকেশনে
+7. অনুমোদনের পর Toolsadmin থেকে **লগআউট → আবার লগইন** করুন (তবেই মেম্বারশিপ কার্যকর)
+8. **SSH key** যোগ করুন: <https://toolsadmin.wikimedia.org/profile/settings/ssh-keys/>
+   - লিনাক্স/Mac: `~/.ssh/id_ed25519.pub`
+   - Windows: `ssh-keygen -t ed25519` করে পাবলিক কী কপি করুন
+
+### Tool account তৈরি
+
+9. মেম্বারশিপ কার্যকর হলে <https://toolsadmin.wikimedia.org/tools/> খুলুন
+10. **Create a new tool** / নতুন tool বানান — যেমন `wikisource-blank-page`
+    - URL হবে: `https://wikisource-blank-page.toolforge.org`
+    - নামটি নেওয়া থাকলে অন্য নাম দিন
+11. **“Create a new tool” না দেখলে** মেম্বারশিপ এখনো অনুমোদিত হয়নি — অপেক্ষা করুন
+
+> 2FA ছাড়া Toolsadmin-এ ঢোকা যায় না। রিপোটি পাবলিক GitHub রিপো হতে হবে — এটা ইতিমধ্যেই পাবলিক।
 
 ---
 
