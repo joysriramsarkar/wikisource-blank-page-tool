@@ -176,11 +176,58 @@ export async function POST(request: Request): Promise<NextResponse> {
       });
     }
 
+    let editor = new WikiClient(normalizedOrigin, { accessToken: session.accessToken });
+    // Verify the token and the real block state before touching any page.
+    try {
+      const info = await editor.userInfo();
+      if (info.anon || !info.name) {
+        return NextResponse.json(
+          {
+            error: "উইকিমিডিয়া টোকেনটি স্বীকৃত হয়নি; আবার লগইন করুন।",
+            code: "login-expired",
+          },
+          { status: 401 },
+        );
+      }
+      if (info.name !== session.username) {
+        console.warn(`OAuth session user ${session.username} != API user ${info.name}`);
+        return NextResponse.json(
+          {
+            error: "ভিন্ন উইকিমিডিয়া অ্যাকাউন্টে লগইন করা আছে; আবার লগইন করুন।",
+            code: "wrong-user",
+          },
+          { status: 401 },
+        );
+      }
+      if (info.blockinfo) {
+        const reason = info.blockinfo.reason ? ` কারণ: ${info.blockinfo.reason}` : "";
+        return NextResponse.json(
+          {
+            error: `উইকি বলছে এই অ্যাকাউন্ট সম্পাদনা থেকে ব্লকড।${reason}`,
+            code: "blocked",
+          },
+          { status: 403 },
+        );
+      }
+    } catch (error) {
+      if (isAuthError(error)) {
+        if (!session.refreshToken) throw error;
+        const tokens = await refreshTokens(session.refreshToken);
+        session = await persistTokens(
+          session,
+          tokens.access_token,
+          tokens.refresh_token ?? session.refreshToken,
+          tokenExpiry(tokens),
+        );
+        editor = new WikiClient(normalizedOrigin, { accessToken: session.accessToken });
+      } else {
+        throw error;
+      }
+    }
+
     let result;
     try {
-      result = await new WikiClient(normalizedOrigin, {
-        accessToken: session.accessToken,
-      }).edit(pageTitle, content, summary, {
+      result = await editor.edit(pageTitle, content, summary, {
         create: action === "create",
         baserevid,
       });
@@ -195,9 +242,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         tokens.refresh_token ?? session.refreshToken,
         tokenExpiry(tokens),
       );
-      result = await new WikiClient(normalizedOrigin, {
-        accessToken: session.accessToken,
-      }).edit(pageTitle, content, summary, {
+      editor = new WikiClient(normalizedOrigin, { accessToken: session.accessToken });
+      result = await editor.edit(pageTitle, content, summary, {
         create: action === "create",
         baserevid,
       });
@@ -235,9 +281,12 @@ export async function POST(request: Request): Promise<NextResponse> {
         );
       }
       if (error.code === "blocked" || error.code === "autoblocked") {
+        const info = (error.details as { info?: string } | undefined)?.info;
         return NextResponse.json(
           {
-            error: "আপনি এই উইকিতে সম্পাদনা থেকে ব্লকড; উইকিতে ব্লকের কারণ দেখুন।",
+            error: info
+              ? `উইকি সম্পাদনাটি আটকেছে: ${info}`
+              : "আপনি এই উইকিতে সম্পাদনা থেকে ব্লকড; উইকিতে ব্লকের কারণ দেখুন।",
             code: error.code,
           },
           { status: 403 },

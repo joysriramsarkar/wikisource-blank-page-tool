@@ -562,6 +562,16 @@ export class WikiClient {
     return this.normalizePage(pages[0]);
   }
 
+  /** Verify the OAuth token and return the authenticated user's info. */
+  async userInfo(): Promise<any> {
+    const data = await this.request({
+      action: "query",
+      meta: "userinfo",
+      uiprop: "blockinfo|groups|rights|editcount",
+    });
+    return data.query?.userinfo ?? {};
+  }
+
   async getPages(titles: string[]): Promise<PageData[]> {
     const unique = [...new Set(titles)];
     const results: PageData[] = [];
