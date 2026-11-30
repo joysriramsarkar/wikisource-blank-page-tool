@@ -110,10 +110,19 @@ npm start
 4. OAuth কনজিউমারে থাকা callback URL-এর সাথে উপরের URL হুবহু মিলিয়ে দিন।
 5. Deploy।
 
+> **গুরুত্বপূর্ণ:** Vercel/AWS-এর IP রেঞ্জ (`3.239.0.0/16`) উইকিমিডিয়ায়
+> globally hard-blocked (open proxy/webhost)। তাই Vercel থেকে **সম্পাদনা
+> হবে না** — লগইন/পড়া/বিশ্লেষণ কাজ করবে, বাল্ক সেভ নয়। সম্পাদনার জন্য
+> [Toolforge-এ ডিপ্লয়](TOOLFORGE.md) করুন বা নিজের কম্পিউটারে চালান।
+
 - বিশ্লেষণ route-এ `maxDuration = 60` দেওয়া; Vercel প্ল্যানের ফাংশন সময়সীমা
-  অনুযায়ী খুব বড় বইয়ে analyze সময় নিতে পারে। বড় বইয়ের জন্য persistent
-  host (Render/Railway) বেশি নিরাপদ।
+  অনুযায়ী খুব বড় বইয়ে analyze সময় নিতে পারে।
 - OAuth টোকেন কুকিতে থাকে; তাই HTTPS বাধ্যতামূলক (Vercel-এ স্বয়ংক্রিয়)।
+
+## Toolforge-এ ডিপ্লয়
+
+Toolforge-এ IP ব্লক নেই এবং API রেট লিমিটেও ছাড় পাওয়া যায়। ধাপে ধাপে
+নির্দেশনা: [`TOOLFORGE.md`](TOOLFORGE.md)।
 
 ## নিরাপত্তা
 
