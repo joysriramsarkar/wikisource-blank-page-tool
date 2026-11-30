@@ -72,8 +72,12 @@ export function authorizeUrl(options: {
   url.searchParams.set("client_id", id);
   url.searchParams.set("redirect_uri", options.redirectUri);
   url.searchParams.set("state", options.state);
-  const scope = process.env.OAUTH_SCOPE?.trim();
-  if (scope) url.searchParams.set("scope", scope);
+  // Wikimedia OAuth 2 only grants the scopes explicitly requested here. If
+  // omitted, the token has basic/read rights and edits fail with
+  // "session-page-restricted" ("not authorized ... using the current grant").
+  const scope =
+    process.env.OAUTH_SCOPE?.trim() || "editpage createeditmovepage";
+  url.searchParams.set("scope", scope);
   return url.toString();
 }
 

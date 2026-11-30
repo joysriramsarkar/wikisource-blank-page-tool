@@ -270,7 +270,11 @@ export async function POST(request: Request): Promise<NextResponse> {
           { status: 401 },
         );
       }
-      if (error.code === "mwoauth-notauthorized" || error.code === "permissiondenied") {
+      if (
+        error.code === "mwoauth-notauthorized" ||
+        error.code === "permissiondenied" ||
+        error.code === "session-page-restricted"
+      ) {
         return NextResponse.json(
           {
             error:
